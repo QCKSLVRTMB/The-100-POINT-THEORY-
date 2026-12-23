@@ -36,7 +36,11 @@ RECOMMENDATIONS = {
 
 def get_recommendations(param_key, score):
     recs = RECOMMENDATIONS[param_key]
-    if score <= 5: return recs["low"]
-    elif score <= 10: return recs["medium"]
-    elif score <= 15: return recs["high"]
-    else: return recs["elite"]
+    if score <= 5:
+        return recs["low"]
+    elif score <= 10:
+        return recs["medium"]
+    elif score <= 15:
+        return recs["high"]
+    else:
+        return recs["elite"]
