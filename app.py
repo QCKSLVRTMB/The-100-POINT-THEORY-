@@ -1,5 +1,8 @@
 # -*- coding: utf-8 -*-
-"""Модель 100 баллов — калькулятор мужской привлекательности (РФ-2026)."""
+"""
+Модель 100 баллов — калькулятор мужской привлекательности (РФ-2026).
+Требования: streamlit>=1.31.0, plotly>=5.22.0
+"""
 import json
 import random
 import uuid
@@ -9,11 +12,14 @@ import plotly.graph_objects as go
 import streamlit as st
 import streamlit.components.v1 as components
 
-from data import (ANCHORS, BANDS, PARAM_ORDER, PARAMS, REGIONS, SEED_PROFILES,
-                  WEIGHTS)
+from data import ANCHORS, BANDS, PARAM_ORDER, PARAMS, REGIONS, SEED_PROFILES, WEIGHTS
 
-st.set_page_config(page_title="Модель 100 баллов", page_icon="◆", layout="wide",
-                   initial_sidebar_state="collapsed")
+st.set_page_config(
+    page_title="Модель 100 баллов",
+    page_icon="◆",
+    layout="wide",
+    initial_sidebar_state="collapsed",
+)
 
 # --------------------------------------------------------------------------- #
 #  Art direction
@@ -327,6 +333,17 @@ for tab, param_key in zip(tabs, PARAM_ORDER):
         st.markdown(f'<div class="p-desc" style="border-color:{meta["color"]}">'
                    f'<b>Стоимость:</b> {current_level["cost"]}</div>', unsafe_allow_html=True)
         
+        # Subparameters table
+        st.markdown("#### Детальные подпараметры")
+        subparams = meta["subparams"]
+        details = current_level["details"]
+        
+        table_html = "<table><tr><th>Параметр</th><th>Текущее состояние</th></tr>"
+        for sp in subparams:
+            table_html += f"<tr><td style='color:{meta['color']};font-weight:700'>{sp}</td><td>{details.get(sp, '—')}</td></tr>"
+        table_html += "</table>"
+        st.markdown(table_html, unsafe_allow_html=True)
+        
         # Slider
         new_score = st.slider(
             f"Уровень {meta['name']}",
@@ -340,25 +357,30 @@ for tab, param_key in zip(tabs, PARAM_ORDER):
         if new_score > current_score:
             st.markdown(f"### 🚀 Прокачка с {current_score} до {new_score}")
             
-            # Show what needs to change
             for level_num in range(current_score, new_score):
                 level = meta["levels"][level_num]
                 st.markdown(f'<div class="p-desc" style="border-color:{meta["color"]}">'
                            f'<b>Уровень {level_num + 1}:</b> {level["action"]}</div>',
                            unsafe_allow_html=True)
+                
+                st.markdown(f'<div class="note">Подпараметры уровня {level_num + 1}:</div>', unsafe_allow_html=True)
+                details_next = level["details"]
+                table_html = "<table><tr><th>Параметр</th><th>Целевое состояние</th></tr>"
+                for sp in subparams:
+                    table_html += f"<tr><td style='color:{meta['color']};font-weight:700'>{sp}</td><td>{details_next.get(sp, '—')}</td></tr>"
+                table_html += "</table>"
+                st.markdown(table_html, unsafe_allow_html=True)
             
-            # Calculate total cost
-            total_cost = "См. описания уровней выше"
             st.markdown(f'<div class="note">💡 Следуй действиям для каждого уровня. Стоимость указана в описаниях.</div>',
                        unsafe_allow_html=True)
         
         elif new_score < current_score:
             st.markdown(f"### ⚠️ Снижение с {current_score} до {new_score}")
-            st.markdown('<div class="note">Вы降低了 уровень. Это может быть временно.</div>',
+            st.markdown('<div class="note">Вы снизили уровень. Это может быть временно.</div>',
                        unsafe_allow_html=True)
 
 # --------------------------------------------------------------------------- #
-#  Right panel: Overall score
+#  Overall score panel
 # --------------------------------------------------------------------------- #
 left, right = st.columns([5, 7], gap="large")
 
@@ -372,7 +394,7 @@ with left:
     st.markdown(f'<span class="band-pill" style="background:{band_color}">{band_name}</span>',
                unsafe_allow_html=True)
     st.markdown(f'<div class="note">Сумма без правил: <b>{raw}</b> · '
-               f'Взвешенный итог: <b>{wfinal:.0f}</b></div>', unsafe_allow_html=True)
+               f'Взвешенный итог ({WEIGHTS[st.session_state.mode]["label"]}): <b>{wfinal:.0f}</b></div>', unsafe_allow_html=True)
     
     if veto_params and st.session_state.veto_on:
         names = ", ".join(PARAMS[p]["name"] for p in veto_params)
@@ -385,14 +407,44 @@ with left:
                    f'Слабое звено: {PARAMS[weakest]["name"]} ({scores[weakest]}). '
                    f'Потолок итога = {scores[weakest]*5}.</div>',
                    unsafe_allow_html=True)
+    
+    with st.container(border=True):
+        st.markdown("### Контекст и правила")
+        st.selectbox("Цель оценки", list(WEIGHTS.keys()),
+                     format_func=lambda k: WEIGHTS[k]["label"], key="mode")
+        st.selectbox("Регион калибровки", list(REGIONS.keys()),
+                     format_func=lambda k: REGIONS[k]["label"], key="region")
+        st.toggle("Вето-фильтр (любой параметр ≤ 4 обрушает итог)", key="veto_on")
+        st.toggle("Правило слабого звена (итог ≤ 5× слабейшего)", key="weakest_on")
+        c1, c2 = st.columns(2)
+        if c1.button("Сбросить", use_container_width=True):
+            for p in PARAM_ORDER:
+                st.session_state[f"sc_{p}"] = 10
+            st.toast("Оценка сброшена к медиане")
+        if c2.button("Случайный профиль", use_container_width=True):
+            for p in PARAM_ORDER:
+                st.session_state[f"sc_{p}"] = random.randint(1, 20)
+            st.toast("Сгенерирован случайный профиль")
+        st.download_button("↓ Экспорт оценки JSON",
+                           json.dumps({"scores": current_scores(), "mode": st.session_state.mode,
+                                       "region": st.session_state.region}, ensure_ascii=False, indent=2),
+                           file_name="m100_score.json", mime="application/json", use_container_width=True)
 
 with right:
-    st.markdown("### Профиль")
-    st.plotly_chart(radar([scores], ["Текущая оценка"], ["#FF3D9A"]),
-                   use_container_width=True, config=PLOT_CFG)
+    with st.container(border=True):
+        st.markdown("#### Профиль vs медиана")
+        st.plotly_chart(radar([scores], ["Текущая оценка"], ["#FF3D9A"]),
+                       use_container_width=True, config=PLOT_CFG)
     
-    st.markdown("### Разбор по параметрам")
-    st.plotly_chart(breakdown(scores), use_container_width=True, config=PLOT_CFG)
+    with st.container(border=True):
+        st.markdown("#### Разбор по параметрам")
+        st.plotly_chart(breakdown(scores), use_container_width=True, config=PLOT_CFG)
+    
+    with st.container(border=True):
+        st.markdown("#### Калибровка статуса")
+        st.markdown(f'<div class="note">Медиана региона на руки: <b>{REGIONS[st.session_state.region]["median"]}</b>. '
+                   f'Для долгосрока траектория и надёжность важнее абсолютных цифр; '
+                   f'щедрость считывается отдельно от богатства.</div>', unsafe_allow_html=True)
 
 # --------------------------------------------------------------------------- #
 #  SECTION: profiles
@@ -425,22 +477,15 @@ with st.container(border=True):
 
 f1, f2, f3 = st.columns([3, 2, 2])
 f1.text_input("Поиск", key="search", placeholder="Имя или заметка…")
-f2.selectbox(
-    "Сортировка",
-    ["total_desc", "total_asc", "name", "date_desc"],
-    format_func=lambda k: {
-        "total_desc": "Итог ↓", "total_asc": "Итог ↑",
-        "name": "Имя А-Я", "date_desc": "Новые сначала",
-    }[k],
-    key="sort",
-)
+f2.selectbox("Сортировка", ["total_desc", "total_asc", "name", "date_desc"],
+             format_func=lambda k: {"total_desc": "Итог ↓", "total_asc": "Итог ↑",
+                                    "name": "Имя А-Я", "date_desc": "Новые сначала"}[k], key="sort")
 f3.selectbox("Фильтр", ["Все"] + [b[2] for b in BANDS], key="filter_band")
 
 if st.session_state.undo:
     u1, u2 = st.columns([4, 1])
-    u1.markdown(
-        f'<div class="note">Удалено: {len(st.session_state.undo["items"])} проф.</div>',
-        unsafe_allow_html=True)
+    u1.markdown(f'<div class="note">Удалено: {len(st.session_state.undo["items"])} проф.</div>',
+                unsafe_allow_html=True)
     if u2.button("↩ Отменить удаление"):
         for item, idx in zip(st.session_state.undo["items"], st.session_state.undo["indices"]):
             st.session_state.profiles.insert(min(idx, len(st.session_state.profiles)), item)
@@ -462,15 +507,10 @@ view = sorted(view, key=lambda p: {
     "date_desc": p.get("created", ""),
 }[sort_key])
 
-st.markdown(
-    f'<div class="note">Показано {len(view)} из {len(st.session_state.profiles)}</div>',
-    unsafe_allow_html=True)
+st.markdown(f'<div class="note">Показано {len(view)} из {len(st.session_state.profiles)}</div>',
+            unsafe_allow_html=True)
 
-bulk_names = st.multiselect(
-    "Массовый выбор",
-    [p["name"] for p in view],
-    key="bulk",
-)
+bulk_names = st.multiselect("Массовый выбор", [p["name"] for p in view], key="bulk")
 if st.button("🗑 Удалить выбранные", disabled=not bulk_names, use_container_width=True):
     items, indices = [], []
     for p in list(st.session_state.profiles):
@@ -487,14 +527,12 @@ for pr in view:
     with st.container(border=True):
         a, b = st.columns([4, 3])
         with a:
-            st.markdown(
-                f"**{pr['name']}** · "
-                f'<span style="color:{bcolor};font-weight:800">{total}/100 · {bname}</span>',
-                unsafe_allow_html=True)
-            st.markdown(
-                f'<div class="note">{pr.get("note","") or "Без заметки"} · '
-                f'{WEIGHTS[pr["mode"]]["label"]} · {REGIONS[pr["region"]]["label"]}</div>',
-                unsafe_allow_html=True)
+            st.markdown(f"**{pr['name']}** · "
+                       f'<span style="color:{bcolor};font-weight:800">{total}/100 · {bname}</span>',
+                       unsafe_allow_html=True)
+            st.markdown(f'<div class="note">{pr.get("note","") or "Без заметки"} · '
+                       f'{WEIGHTS[pr["mode"]]["label"]} · {REGIONS[pr["region"]]["label"]}</div>',
+                       unsafe_allow_html=True)
             chips = " ".join(
                 f'<span class="chip" style="border-color:{PARAMS[p]["color"]}55">'
                 f'{PARAMS[p]["short"]} <b style="color:{PARAMS[p]["color"]}">{pr["scores"][p]}</b></span>'
@@ -523,15 +561,18 @@ for pr in view:
                 st.session_state.profiles.remove(pr)
                 st.session_state.undo = {"items": [pr], "indices": [i]}
                 st.toast(f"«{pr['name']}» удалён. Доступна отмена.")
+        with st.expander("Детали профиля"):
+            st.plotly_chart(breakdown(pr["scores"]), use_container_width=True, config=PLOT_CFG)
+            for p in PARAM_ORDER:
+                lvl = PARAMS[p]["levels"][pr["scores"][p]-1]
+                st.markdown(f'<div class="p-desc" style="border-color:{PARAMS[p]["color"]}">'
+                           f'<b style="color:{PARAMS[p]["color"]}">{PARAMS[p]["name"]} · {pr["scores"][p]}</b> — '
+                           f'{lvl["desc"]}</div>', unsafe_allow_html=True)
 
 e1, e2 = st.columns(2)
-e1.download_button(
-    "↓ Экспорт всех профилей",
-    json.dumps(st.session_state.profiles, ensure_ascii=False, indent=2),
-    file_name="m100_profiles.json",
-    mime="application/json",
-    use_container_width=True,
-)
+e1.download_button("↓ Экспорт всех профилей",
+                   json.dumps(st.session_state.profiles, ensure_ascii=False, indent=2),
+                   file_name="m100_profiles.json", mime="application/json", use_container_width=True)
 up = e2.file_uploader("Импорт профилей JSON", type=["json"])
 if up is not None:
     try:
@@ -571,24 +612,21 @@ ta, tb = raw_total(sa), raw_total(sb)
 ba, bb = band_of(ta), band_of(tb)
 
 k1, k2 = st.columns(2)
-k1.markdown(
-    f'<div class="big-total" style="font-size:2.6rem">{ta}</div>'
-    f'<span class="band-pill" style="background:{ba[1]}">{la} · {ba[0]}</span>',
-    unsafe_allow_html=True)
-k2.markdown(
-    f'<div class="big-total" style="font-size:2.6rem;'
-    f'background:linear-gradient(90deg,var(--blue),var(--violet));'
-    f'-webkit-background-clip:text;background-clip:text;color:transparent">{tb}</div>'
-    f'<span class="band-pill" style="background:{bb[1]}">{lb} · {bb[0]}</span>',
-    unsafe_allow_html=True)
+k1.markdown(f'<div class="big-total" style="font-size:2.6rem">{ta}</div>'
+           f'<span class="band-pill" style="background:{ba[1]}">{la} · {ba[0]}</span>',
+           unsafe_allow_html=True)
+k2.markdown(f'<div class="big-total" style="font-size:2.6rem;'
+           f'background:linear-gradient(90deg,var(--blue),var(--violet));'
+           f'-webkit-background-clip:text;background-clip:text;color:transparent">{tb}</div>'
+           f'<span class="band-pill" style="background:{bb[1]}">{lb} · {bb[0]}</span>',
+           unsafe_allow_html=True)
 
 c1, c2 = st.columns(2)
 with c1:
     with st.container(border=True):
         st.markdown("#### Наложение профилей")
-        st.plotly_chart(
-            radar([sa, sb], [la, lb], ["#FF3D9A", "#3D8BFF"]),
-            use_container_width=True, config=PLOT_CFG)
+        st.plotly_chart(radar([sa, sb], [la, lb], ["#FF3D9A", "#3D8BFF"]),
+                       use_container_width=True, config=PLOT_CFG)
 with c2:
     with st.container(border=True):
         st.markdown("#### Дельта (B − A)")
@@ -602,11 +640,9 @@ st.markdown("## Методика")
 
 with st.container(border=True):
     st.markdown("### Якоря шкалы")
-    st.markdown(
-        " ".join(
-            f'<span class="chip" style="border-color:{c}66;color:{c}">{lo}–{hi} · {name}</span> '
-            for lo, hi, name, c in ANCHORS),
-        unsafe_allow_html=True)
+    st.markdown(" ".join(
+        f'<span class="chip" style="border-color:{c}66;color:{c}">{lo}–{hi} · {name}</span> '
+        for lo, hi, name, c in ANCHORS), unsafe_allow_html=True)
     st.markdown("""
 **Правила.** Кумулятивность: уровень N = все маркеры 1…N−1 плюс новые; балл ставится только за поведение по умолчанию.
 Слабое звено внутри параметра уже учтён в выборе уровня; кросс-правило ограничивает итог сверху 5× слабейшего параметра.
@@ -615,40 +651,26 @@ with st.container(border=True):
 
 with st.container(border=True):
     st.markdown("### Интерпретация суммы")
-    st.markdown(
-        "<table><tr><th>Сумма</th><th>Зона</th><th>Что делать</th></tr>"
-        + "".join(
-            f"<tr><td>{lo}–{hi}</td>"
-            f"<td style='color:{c};font-weight:800'>{n}</td>"
-            f"<td>{a}</td></tr>"
-            for lo, hi, n, c, a in BANDS)
-        + "</table>",
-        unsafe_allow_html=True)
+    st.markdown("<table><tr><th>Сумма</th><th>Зона</th><th>Что делать</th></tr>"
+                + "".join(f"<tr><td>{lo}–{hi}</td><td style='color:{c};font-weight:800'>{n}</td><td>{a}</td></tr>"
+                          for lo, hi, n, c, a in BANDS) + "</table>", unsafe_allow_html=True)
 
 with st.container(border=True):
     st.markdown("### Контекстные веса")
-    st.markdown(
-        "<table><tr><th>Параметр</th>"
-        + "".join(f"<th>{WEIGHTS[m]['label']}</th>" for m in WEIGHTS)
-        + "</tr>"
-        + "".join(
-            f"<tr><td style='color:{PARAMS[p]['color']};font-weight:800'>{PARAMS[p]['name']}</td>"
-            + "".join(f"<td>×{WEIGHTS[m]['w'][p]:.1f}</td>" for m in WEIGHTS)
-            + "</tr>"
-            for p in PARAM_ORDER)
-        + "</table>",
-        unsafe_allow_html=True)
-    st.markdown(
-        '<div class="note">Взвешенный итог = Σ(балл×вес)/Σвесов × 5, затем те же правила вето и слабого звена.</div>',
-        unsafe_allow_html=True)
+    st.markdown("<table><tr><th>Параметр</th>"
+                + "".join(f"<th>{WEIGHTS[m]['label']}</th>" for m in WEIGHTS) + "</tr>"
+                + "".join(f"<tr><td style='color:{PARAMS[p]['color']};font-weight:800'>{PARAMS[p]['name']}</td>"
+                          + "".join(f"<td>×{WEIGHTS[m]['w'][p]:.1f}</td>" for m in WEIGHTS) + "</tr>"
+                          for p in PARAM_ORDER) + "</table>", unsafe_allow_html=True)
+    st.markdown('<div class="note">Взвешенный итог = Σ(балл×вес)/Σвесов × 5, затем те же правила вето и слабого звена.</div>',
+                unsafe_allow_html=True)
 
 with st.container(border=True):
     st.markdown("### Вето и потолки по параметрам")
     for p in PARAM_ORDER:
-        st.markdown(
-            f'<div class="p-desc" style="border-color:{PARAMS[p]["color"]}">'
-            f'<b style="color:{PARAMS[p]["color"]}">{PARAMS[p]["name"]}:</b> {PARAMS[p]["veto"]}</div>',
-            unsafe_allow_html=True)
+        st.markdown(f'<div class="p-desc" style="border-color:{PARAMS[p]["color"]}">'
+                   f'<b style="color:{PARAMS[p]["color"]}">{PARAMS[p]["name"]}:</b> {PARAMS[p]["veto"]}</div>',
+                   unsafe_allow_html=True)
 
 st.markdown("### Полная шкала: 100 уровней")
 for p in PARAM_ORDER:
@@ -656,20 +678,14 @@ for p in PARAM_ORDER:
     with st.expander(f"{meta['icon']} {meta['name']} — 20 уровней"):
         st.markdown(f'<div class="note">{meta["focus"]}</div>', unsafe_allow_html=True)
         for i, lvl in enumerate(meta["levels"], 1):
-            st.markdown(
-                f'<div class="p-desc" style="border-color:{meta["color"]}">'
-                f'<b style="color:{meta["color"]}">{i}</b> — {lvl["desc"]}</div>',
-                unsafe_allow_html=True)
-            st.markdown(
-                f'<div class="p-desc" style="border-color:{meta["color"]}">'
-                f'<b>Действия:</b> {lvl["action"]}</div>',
-                unsafe_allow_html=True)
-            st.markdown(
-                f'<div class="p-desc" style="border-color:{meta["color"]}">'
-                f'<b>Стоимость:</b> {lvl["cost"]}</div>',
-                unsafe_allow_html=True)
+            st.markdown(f'<div class="p-desc" style="border-color:{meta["color"]}">'
+                       f'<b style="color:{meta["color"]}">{i}</b> — {lvl["desc"]}</div>',
+                       unsafe_allow_html=True)
+            st.markdown(f'<div class="p-desc" style="border-color:{meta["color"]}">'
+                       f'<b>Действия:</b> {lvl["action"]}</div>', unsafe_allow_html=True)
+            st.markdown(f'<div class="p-desc" style="border-color:{meta["color"]}">'
+                       f'<b>Стоимость:</b> {lvl["cost"]}</div>', unsafe_allow_html=True)
 
-st.markdown(
-    '<hr><div class="note">Модель 100 баллов · калибровка РФ-2026 · '
-    'оценка субъективна и служит инструментом саморазвития, а не диагнозом.</div>',
-    unsafe_allow_html=True)
+st.markdown('<hr><div class="note">Модель 100 баллов · калибровка РФ-2026 · '
+            'оценка субъективна и служит инструментом саморазвития, а не диагнозом.</div>',
+            unsafe_allow_html=True)
