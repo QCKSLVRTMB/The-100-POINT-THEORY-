@@ -100,11 +100,10 @@ hr{border-color:var(--line);}
 st.markdown(CSS, unsafe_allow_html=True)
 
 # --------------------------------------------------------------------------- #
-#  STATE
+#  STATE — ИСПРАВЛЕНО: не устанавливаем значения для ключей виджетов
 # --------------------------------------------------------------------------- #
 def init_state():
-    for p in PARAM_ORDER:
-        st.session_state.setdefault(f"sc_{p}", 10)
+    # НЕ устанавливаем sc_* здесь — они управляются виджетами
     st.session_state.setdefault("mode", "long")
     st.session_state.setdefault("region", "moscow")
     st.session_state.setdefault("veto_on", True)
@@ -118,7 +117,15 @@ def init_state():
 init_state()
 
 def current_scores():
-    return {p: int(st.session_state[f"sc_{p}"]) for p in PARAM_ORDER}
+    # Безопасное получение значений из session_state
+    scores = {}
+    for p in PARAM_ORDER:
+        key = f"sc_{p}"
+        if key in st.session_state:
+            scores[p] = int(st.session_state[key])
+        else:
+            scores[p] = 10  # Значение по умолчанию
+    return scores
 
 def raw_total(scores):
     return sum(scores.values())
@@ -148,7 +155,7 @@ def apply_rules(scores):
     return raw, final, wfinal, veto_params, weakest
 
 # --------------------------------------------------------------------------- #
-#  CHARTS
+#  CHARTS — ИСПРАВЛЕНО: use_container_width -> width
 # --------------------------------------------------------------------------- #
 def hex_rgba(hexstr, a):
     h = hexstr.lstrip("#")
@@ -219,7 +226,7 @@ def render_nav():
     cols = st.columns(len(PAGES))
     for i, (key, label) in enumerate(PAGES):
         with cols[i]:
-            if st.button(label, key=f"nav_{key}", use_container_width=True):
+            if st.button(label, key=f"nav_{key}", width='stretch'):
                 st.session_state.active_page = key
                 st.rerun()
 
@@ -242,13 +249,22 @@ def page_calculator():
     for tab, param_key in zip(tabs, PARAM_ORDER):
         with tab:
             meta = PARAMS[param_key]
-            current_score = st.session_state[f"sc_{param_key}"]
+            slider_key = f"sc_{param_key}"
+            
+            # ИСПРАВЛЕНО: не передаем value если ключ уже в session_state
+            if slider_key not in st.session_state:
+                st.session_state[slider_key] = 10
+            
+            current_score = st.session_state[slider_key]
+            
             st.markdown(f"### {meta['icon']} {meta['name']}")
             st.markdown(f'<div class="note">{meta["focus"]}</div>', unsafe_allow_html=True)
 
             new_score = st.slider(
-                f"Уровень {meta['name']}", 1, 20, current_score,
-                key=f"sc_{param_key}", label_visibility="collapsed")
+                f"Уровень {meta['name']}", 1, 20,
+                key=slider_key,
+                label_visibility="collapsed"
+            )
 
             st.markdown(
                 f'<div class="p-label">'
@@ -320,7 +336,7 @@ def page_calculator():
     with col2:
         st.plotly_chart(
             radar([scores], ["Оценка"], ["#FF3D9A"]),
-            use_container_width=True, config=PLOT_CFG)
+            width='stretch', config=PLOT_CFG)
 
     if veto_params and st.session_state.veto_on:
         names = ", ".join(PARAMS[p]["name"] for p in veto_params)
@@ -375,12 +391,14 @@ def page_calculator():
         st.toggle("Вето-фильтр", key="veto_on")
         st.toggle("Правило слабого звена", key="weakest_on")
         c1, c2 = st.columns(2)
-        if c1.button("Сбросить", use_container_width=True):
+        if c1.button("Сбросить", width='stretch'):
             for p in PARAM_ORDER:
                 st.session_state[f"sc_{p}"] = 10
-        if c2.button("Случайный", use_container_width=True):
+            st.toast("Оценка сброшена к медиане")
+        if c2.button("Случайный", width='stretch'):
             for p in PARAM_ORDER:
                 st.session_state[f"sc_{p}"] = random.randint(1, 20)
+            st.toast("Сгенерирован случайный профиль")
 
     st.markdown("### ℹ️ Справочные материалы")
     for key, item in GLOSSARY.items():
