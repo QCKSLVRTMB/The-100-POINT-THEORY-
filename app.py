@@ -100,10 +100,10 @@ hr{border-color:var(--line);}
 st.markdown(CSS, unsafe_allow_html=True)
 
 # --------------------------------------------------------------------------- #
-#  STATE — ИСПРАВЛЕНО: не устанавливаем значения для ключей виджетов
+#  STATE — ИСПРАВЛЕНО: используем setdefault только для не-виджетных ключей
 # --------------------------------------------------------------------------- #
 def init_state():
-    # НЕ устанавливаем sc_* здесь — они управляются виджетами
+    # НЕ инициализируем sc_* здесь — они управляются виджетами
     st.session_state.setdefault("mode", "long")
     st.session_state.setdefault("region", "moscow")
     st.session_state.setdefault("veto_on", True)
@@ -117,14 +117,13 @@ def init_state():
 init_state()
 
 def current_scores():
-    # Безопасное получение значений из session_state
     scores = {}
     for p in PARAM_ORDER:
         key = f"sc_{p}"
         if key in st.session_state:
             scores[p] = int(st.session_state[key])
         else:
-            scores[p] = 10  # Значение по умолчанию
+            scores[p] = 10
     return scores
 
 def raw_total(scores):
@@ -155,7 +154,35 @@ def apply_rules(scores):
     return raw, final, wfinal, veto_params, weakest
 
 # --------------------------------------------------------------------------- #
-#  CHARTS — ИСПРАВЛЕНО: use_container_width -> width
+#  CALLBACK FUNCTIONS — ИСПРАВЛЕНО: используем callbacks для кнопок
+# --------------------------------------------------------------------------- #
+def reset_scores():
+    """Сбросить все оценки к медиане."""
+    for p in PARAM_ORDER:
+        key = f"sc_{p}"
+        if key in st.session_state:
+            del st.session_state[key]
+    st.toast("Оценка сброшена к медиане")
+
+def random_scores():
+    """Установить случайные оценки."""
+    for p in PARAM_ORDER:
+        key = f"sc_{p}"
+        if key in st.session_state:
+            del st.session_state[key]
+        st.session_state[key] = random.randint(1, 20)
+    st.toast("Сгенерирован случайный профиль")
+
+def apply_quiz_score(param_key, score):
+    """Применить балл из теста к калькулятору."""
+    key = f"sc_{param_key}"
+    if key in st.session_state:
+        del st.session_state[key]
+    st.session_state[key] = score
+    st.toast(f"{PARAMS[param_key]['name']} = {score}")
+
+# --------------------------------------------------------------------------- #
+#  CHARTS
 # --------------------------------------------------------------------------- #
 def hex_rgba(hexstr, a):
     h = hexstr.lstrip("#")
@@ -251,7 +278,7 @@ def page_calculator():
             meta = PARAMS[param_key]
             slider_key = f"sc_{param_key}"
             
-            # ИСПРАВЛЕНО: не передаем value если ключ уже в session_state
+            # Инициализация только если ключ отсутствует
             if slider_key not in st.session_state:
                 st.session_state[slider_key] = 10
             
@@ -260,6 +287,7 @@ def page_calculator():
             st.markdown(f"### {meta['icon']} {meta['name']}")
             st.markdown(f'<div class="note">{meta["focus"]}</div>', unsafe_allow_html=True)
 
+            # ИСПРАВЛЕНО: не передаем value, только key
             new_score = st.slider(
                 f"Уровень {meta['name']}", 1, 20,
                 key=slider_key,
@@ -391,14 +419,11 @@ def page_calculator():
         st.toggle("Вето-фильтр", key="veto_on")
         st.toggle("Правило слабого звена", key="weakest_on")
         c1, c2 = st.columns(2)
-        if c1.button("Сбросить", width='stretch'):
-            for p in PARAM_ORDER:
-                st.session_state[f"sc_{p}"] = 10
-            st.toast("Оценка сброшена к медиане")
-        if c2.button("Случайный", width='stretch'):
-            for p in PARAM_ORDER:
-                st.session_state[f"sc_{p}"] = random.randint(1, 20)
-            st.toast("Сгенерирован случайный профиль")
+        # ИСПРАВЛЕНО: используем callbacks
+        if c1.button("Сбросить", width='stretch', on_click=reset_scores):
+            pass
+        if c2.button("Случайный", width='stretch', on_click=random_scores):
+            pass
 
     st.markdown("### ℹ️ Справочные материалы")
     for key, item in GLOSSARY.items():
@@ -460,11 +485,12 @@ def page_quiz():
                 quiz_score = calculate_quiz_score(scores)
                 st.session_state.quiz_scores[param_key] = quiz_score
                 st.markdown(f"### Текущий балл: {quiz_score}/20")
-                if st.button(
-                        f"Применить к калькулятору ({quiz_score})",
-                        key=f"apply_{param_key}"):
-                    st.session_state[f"sc_{param_key}"] = quiz_score
-                    st.toast(f"{PARAMS[param_key]['name']} = {quiz_score}")
+                # ИСПРАВЛЕНО: используем callback
+                st.button(
+                    f"Применить к калькулятору ({quiz_score})",
+                    key=f"apply_{param_key}",
+                    on_click=apply_quiz_score,
+                    args=(param_key, quiz_score))
 
     with tabs[5]:
         st.markdown("### 📊 Результаты теста")
