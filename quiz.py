@@ -59,14 +59,21 @@ AGE_INCOME_TABLES = {
 }
 
 def get_age_income_benchmark(region, age):
-    if age < 23: g = "18-22"
-    elif age < 28: g = "23-27"
-    elif age < 33: g = "28-32"
-    elif age < 38: g = "33-37"
-    elif age < 43: g = "38-42"
-    else: g = "43+"
+    if age < 23:
+        g = "18-22"
+    elif age < 28:
+        g = "23-27"
+    elif age < 33:
+        g = "28-32"
+    elif age < 38:
+        g = "33-37"
+    elif age < 43:
+        g = "38-42"
+    else:
+        g = "43+"
     return AGE_INCOME_TABLES[region].get(g, AGE_INCOME_TABLES[region]["28-32"])
 
 def calculate_quiz_score(answers):
-    if not answers: return 10
+    if not answers:
+        return 10
     return max(1, min(20, round(sum(answers) / len(answers))))
