@@ -68,7 +68,6 @@ html,body,.stApp{background:var(--bg);color:var(--text);font-family:'Manrope',sa
 [data-testid="stVerticalBlockBorderWrapper"]{background:linear-gradient(160deg,var(--surface),var(--overlay));border:1px solid var(--line)!important;border-radius:16px!important;box-shadow:0 10px 30px rgba(0,0,0,.35);}
 .stButton>button,.stDownloadButton>button{border-radius:12px;font-weight:800;font-family:'Manrope';border:1px solid var(--line);transition:.18s;}
 .stButton>button:hover,.stDownloadButton>button:hover{transform:translateY(-2px);filter:brightness(1.1);}
-.stButton>button[kind="secondary"]{background:var(--overlay);color:var(--text);}
 [data-testid="stSlider"] [role="slider"]{background:var(--magenta);box-shadow:0 0 0 4px rgba(255,61,154,.2);}
 [data-testid="stTextInput"] input,[data-testid="stTextArea"] textarea,[data-baseweb="select"]>div{background:var(--overlay)!important;border-color:var(--line)!important;color:var(--text)!important;border-radius:10px!important;}
 label,[data-testid="stWidgetLabel"]{color:var(--text)!important;font-weight:700;}
@@ -344,19 +343,17 @@ with left:
             format_func=lambda k: REGIONS[k]["label"],
             key="region",
         )
-        st.toggle("Вето-фильтр (любой параметр ≤ 4 обрушивает итог)", key="veto_on")
+        st.toggle("Вето-фильтр (любой параметр ≤ 4 обрушает итог)", key="veto_on")
         st.toggle("Правило слабого звена (итог ≤ 5× слабейшего)", key="weakest_on")
         c1, c2 = st.columns(2)
         if c1.button("Сбросить", use_container_width=True):
             for p in PARAM_ORDER:
                 st.session_state[f"sc_{p}"] = 10
             st.toast("Оценка сброшена к медиане")
-            st.rerun()
         if c2.button("Случайный профиль", use_container_width=True):
             for p in PARAM_ORDER:
                 st.session_state[f"sc_{p}"] = random.randint(1, 20)
             st.toast("Сгенерирован случайный профиль")
-            st.rerun()
         st.download_button(
             "↓ Экспорт оценки JSON",
             json.dumps({
@@ -450,7 +447,6 @@ with st.container(border=True):
                 "created": datetime.now(timezone.utc).isoformat(),
             })
             st.toast(f"Профиль «{name.strip()}» сохранён")
-            st.rerun()
 
 f1, f2, f3 = st.columns([3, 2, 2])
 f1.text_input("Поиск", key="search", placeholder="Имя или заметка…")
@@ -475,7 +471,6 @@ if st.session_state.undo:
             st.session_state.profiles.insert(min(idx, len(st.session_state.profiles)), item)
         st.session_state.undo = None
         st.toast("Удаление отменено")
-        st.rerun()
 
 q = st.session_state.search.lower().strip()
 view = list(st.session_state.profiles)
@@ -510,7 +505,6 @@ if st.button("🗑 Удалить выбранные", disabled=not bulk_names, 
             st.session_state.profiles.remove(p)
     st.session_state.undo = {"items": items, "indices": indices}
     st.toast(f"Удалено {len(items)}. Доступна отмена.")
-    st.rerun()
 
 for pr in view:
     total = profile_total(pr)
@@ -539,25 +533,21 @@ for pr in view:
                 st.session_state.mode = pr["mode"]
                 st.session_state.region = pr["region"]
                 st.toast(f"«{pr['name']}» загружен в калькулятор")
-                st.rerun()
             if c2.button("↑", key=f"up_{pr['id']}"):
                 i = st.session_state.profiles.index(pr)
                 if i > 0:
                     st.session_state.profiles[i-1], st.session_state.profiles[i] = (
                         pr, st.session_state.profiles[i-1])
-                st.rerun()
             if c3.button("↓", key=f"dn_{pr['id']}"):
                 i = st.session_state.profiles.index(pr)
                 if i < len(st.session_state.profiles)-1:
                     st.session_state.profiles[i+1], st.session_state.profiles[i] = (
                         pr, st.session_state.profiles[i+1])
-                st.rerun()
             if c4.button("🗑", key=f"del_{pr['id']}"):
                 i = st.session_state.profiles.index(pr)
                 st.session_state.profiles.remove(pr)
                 st.session_state.undo = {"items": [pr], "indices": [i]}
                 st.toast(f"«{pr['name']}» удалён. Доступна отмена.")
-                st.rerun()
         with st.expander("Детали профиля"):
             st.plotly_chart(breakdown(pr["scores"]), use_container_width=True, config=PLOT_CFG)
             for p in PARAM_ORDER:
@@ -590,7 +580,6 @@ if up is not None:
                 st.session_state.profiles.append(pr)
                 added += 1
         st.toast(f"Импортировано {added} профилей")
-        st.rerun()
     except Exception:
         st.error("Не удалось разобрать JSON: ожидается список профилей.")
 
@@ -654,7 +643,7 @@ with st.container(border=True):
     st.markdown("""
 **Правила.** Кумулятивность: уровень N = все маркеры 1…N−1 плюс новые; балл ставится только за поведение по умолчанию.
 Слабое звено внутри параметра уже учтён в выборе уровня; кросс-правило ограничивает итог сверху 5× слабейшего параметра.
-Вето: любой параметр ≤ 4 обрушивает итог независимо от суммы. Оценивай наблюдаемое поведение, а не самооценку — идеально сверять с видеозаписью и слепой оценкой 2–3 женщинами.
+Вето: любой параметр ≤ 4 обрушает итог независимо от суммы. Оценивай наблюдаемое поведение, а не самооценку — идеально сверять с видеозаписью и слепой оценкой 2–3 женщинами.
 """)
 
 with st.container(border=True):
