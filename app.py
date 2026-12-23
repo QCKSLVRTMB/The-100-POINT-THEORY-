@@ -2,12 +2,10 @@
 """Модель 100 баллов — калькулятор мужской привлекательности (РФ-2026)."""
 import json
 import random
-import uuid
 from datetime import datetime, timezone
 
 import plotly.graph_objects as go
 import streamlit as st
-import streamlit.components.v1 as components
 
 from data import (
     ANCHORS, BANDS, BEHAVIOR_MODELS, GLOSSARY, MAN_DESCRIPTIONS,
@@ -95,6 +93,8 @@ th{background:var(--overlay);font-family:'Unbounded';font-size:.78rem;}
 [data-testid="stExpander"] summary{font-weight:800;}
 hr{border-color:var(--line);}
 .usd-rate{font-size:.8rem;color:var(--muted);margin-top:.5rem;}
+.progress-bar{background:var(--surface);border-radius:8px;height:8px;margin:4px 0;overflow:hidden;}
+.progress-fill{height:100%;background:linear-gradient(90deg,var(--green),var(--blue));border-radius:8px;transition:width .3s;}
 </style>
 """
 st.markdown(CSS, unsafe_allow_html=True)
@@ -108,21 +108,23 @@ def init_state():
     st.session_state.setdefault("veto_on", True)
     st.session_state.setdefault("weakest_on", True)
     st.session_state.setdefault("active_page", "calculator")
-    st.session_state.setdefault("quiz_answers", {p: [None] * 5 for p in PARAM_ORDER})
+    st.session_state.setdefault("quiz_answers", {p: [None] * 10 for p in PARAM_ORDER})
     st.session_state.setdefault("quiz_scores", {p: 10 for p in PARAM_ORDER})
     st.session_state.setdefault("age", 28)
     st.session_state.setdefault("income", 150000)
     st.session_state.setdefault("quiz_region", "moscow")
+    # Инициализация значений слайдеров ТОЛЬКО если их нет
+    for p in PARAM_ORDER:
+        key = f"sc_{p}"
+        if key not in st.session_state:
+            st.session_state[key] = 10
 init_state()
 
 def current_scores():
     scores = {}
     for p in PARAM_ORDER:
         key = f"sc_{p}"
-        if key in st.session_state:
-            scores[p] = int(st.session_state[key])
-        else:
-            scores[p] = 10
+        scores[p] = int(st.session_state.get(key, 10))
     return scores
 
 def raw_total(scores):
@@ -151,6 +153,47 @@ def apply_rules(scores):
     if st.session_state.veto_on and veto_params:
         wfinal = min(wfinal, 20)
     return raw, final, wfinal, veto_params, weakest
+
+# --------------------------------------------------------------------------- #
+#  CALLBACKS — ИСПРАВЛЕНО для Streamlit 1.69.0
+# --------------------------------------------------------------------------- #
+def reset_scores():
+    for p in PARAM_ORDER:
+        key = f"sc_{p}"
+        if key in st.session_state:
+            del st.session_state[key]
+        st.session_state[key] = 10
+    st.toast("Оценка сброшена к медиане")
+    st.rerun()
+
+def random_scores():
+    for p in PARAM_ORDER:
+        key = f"sc_{p}"
+        if key in st.session_state:
+            del st.session_state[key]
+        st.session_state[key] = random.randint(1, 20)
+    st.toast("Сгенерирован случайный профиль")
+    st.rerun()
+
+def apply_all_quiz_results():
+    """Применить все результаты теста к калькулятору."""
+    for p in PARAM_ORDER:
+        key = f"sc_{p}"
+        if key in st.session_state:
+            del st.session_state[key]
+        st.session_state[key] = st.session_state.quiz_scores[p]
+    st.toast("Результаты теста применены к калькулятору!")
+    st.session_state.active_page = "calculator"
+    st.rerun()
+
+def apply_single_quiz_score(param_key):
+    """Применить балл одного параметра из теста."""
+    key = f"sc_{param_key}"
+    if key in st.session_state:
+        del st.session_state[key]
+    st.session_state[key] = st.session_state.quiz_scores[param_key]
+    st.toast(f"{PARAMS[param_key]['name']} = {st.session_state.quiz_scores[param_key]}")
+    st.rerun()
 
 # --------------------------------------------------------------------------- #
 #  CHARTS
@@ -226,6 +269,7 @@ def render_nav():
         with cols[i]:
             if st.button(label, key=f"nav_{key}", width='stretch'):
                 st.session_state.active_page = key
+                st.rerun()
 
 # --------------------------------------------------------------------------- #
 #  PAGE: CALCULATOR
@@ -248,9 +292,7 @@ def page_calculator():
             meta = PARAMS[param_key]
             slider_key = f"sc_{param_key}"
             
-            if slider_key not in st.session_state:
-                st.session_state[slider_key] = 10
-            
+            # ИСПРАВЛЕНО: не передаем value, только key
             current_score = st.session_state[slider_key]
             
             st.markdown(f"### {meta['icon']} {meta['name']}")
@@ -309,6 +351,9 @@ def page_calculator():
                     '<div class="note">Вы снизили уровень. Это может быть временно.</div>',
                     unsafe_allow_html=True)
 
+    # =========================================================================
+    #  ИТОГОВЫЙ БЛОК
+    # =========================================================================
     st.markdown("---")
     st.markdown("## 📊 Итоговый результат")
 
@@ -384,17 +429,10 @@ def page_calculator():
         st.toggle("Вето-фильтр", key="veto_on")
         st.toggle("Правило слабого звена", key="weakest_on")
         c1, c2 = st.columns(2)
-        if c1.button("Сбросить", width='stretch'):
-            for p in PARAM_ORDER:
-                key = f"sc_{p}"
-                if key in st.session_state:
-                    del st.session_state[key]
-        if c2.button("Случайный", width='stretch'):
-            for p in PARAM_ORDER:
-                key = f"sc_{p}"
-                if key in st.session_state:
-                    del st.session_state[key]
-                st.session_state[key] = random.randint(1, 20)
+        if c1.button("Сбросить", width='stretch', on_click=reset_scores):
+            pass
+        if c2.button("Случайный", width='stretch', on_click=random_scores):
+            pass
 
     st.markdown("### ℹ️ Справочные материалы")
     for key, item in GLOSSARY.items():
@@ -407,7 +445,7 @@ def page_calculator():
 def page_quiz():
     st.markdown(
         '<div class="hero"><h1>📝 Глобальный тест</h1>'
-        '<p>Ответьте на вопросы для объективной оценки.</p></div>',
+        '<p>50 вопросов для объективной оценки (по 10 на параметр).</p></div>',
         unsafe_allow_html=True)
 
     col1, col2, col3 = st.columns(3)
@@ -432,6 +470,11 @@ def page_quiz():
         f'(медиана: {benchmark["median"]:,} ₽)</div>',
         unsafe_allow_html=True)
 
+    # Кнопка применения всех результатов
+    st.markdown("---")
+    if st.button("🎯 Применить все результаты теста к калькулятору", width='stretch', on_click=apply_all_quiz_results):
+        pass
+
     tabs = st.tabs([f"{PARAMS[p]['icon']} {PARAMS[p]['name']}" for p in PARAM_ORDER]
                    + ["📊 Результаты"])
 
@@ -439,8 +482,14 @@ def page_quiz():
         with tab:
             meta = PARAMS[param_key]
             st.markdown(f"### {meta['icon']} {meta['name']}")
+            st.markdown(f'<div class="note">{meta["focus"]}</div>', unsafe_allow_html=True)
             questions = QUIZ_QUESTIONS[param_key]
             answers = st.session_state.quiz_answers[param_key]
+
+            # Прогресс-бар
+            answered = sum(1 for a in answers if a is not None)
+            st.markdown(f"**Прогресс:** {answered}/{len(questions)}")
+            st.markdown(f'<div class="progress-bar"><div class="progress-fill" style="width:{answered/len(questions)*100}%"></div></div>', unsafe_allow_html=True)
 
             for i, q in enumerate(questions):
                 st.markdown(f"**{i + 1}. {q['q']}**")
@@ -448,7 +497,8 @@ def page_quiz():
                     "Выберите:", range(len(q['a'])),
                     format_func=lambda x: f"{q['a'][x]['t']} ({q['a'][x]['s']} б.)",
                     key=f"quiz_{param_key}_{i}",
-                    index=answers[i] if answers[i] is not None else 0)
+                    index=answers[i] if answers[i] is not None else 0,
+                    horizontal=True)
                 answers[i] = selected
 
             scores = [q['a'][a]['s'] for a, q in zip(answers, questions) if a is not None]
@@ -456,22 +506,24 @@ def page_quiz():
                 quiz_score = calculate_quiz_score(scores)
                 st.session_state.quiz_scores[param_key] = quiz_score
                 st.markdown(f"### Текущий балл: {quiz_score}/20")
+                # ИСПРАВЛЕНО: используем callback с rerun
                 if st.button(
-                        f"Применить к калькулятору ({quiz_score})",
-                        key=f"apply_{param_key}"):
-                    key = f"sc_{param_key}"
-                    if key in st.session_state:
-                        del st.session_state[key]
-                    st.session_state[key] = quiz_score
+                        f"Применить {PARAMS[param_key]['name']} ({quiz_score})",
+                        key=f"apply_{param_key}",
+                        on_click=apply_single_quiz_score,
+                        args=(param_key,)):
+                    pass
 
     with tabs[5]:
         st.markdown("### 📊 Результаты теста")
         total_quiz = sum(st.session_state.quiz_scores.values())
         st.markdown(f'<div class="big-total">{total_quiz}</div>', unsafe_allow_html=True)
+        
+        # Разбивка по параметрам с прогресс-барами
         for p in PARAM_ORDER:
-            st.markdown(
-                f"**{PARAMS[p]['icon']} {PARAMS[p]['name']}:** "
-                f"{st.session_state.quiz_scores[p]}/20")
+            score = st.session_state.quiz_scores[p]
+            st.markdown(f"**{PARAMS[p]['icon']} {PARAMS[p]['name']}:** {score}/20")
+            st.markdown(f'<div class="progress-bar"><div class="progress-fill" style="width:{score/20*100}%;background:{PARAMS[p]["color"]}"></div></div>', unsafe_allow_html=True)
 
         st.markdown("---")
         st.markdown("### Сравнение с основной оценкой")
@@ -488,6 +540,11 @@ def page_quiz():
                 f"<td>{st.session_state.quiz_scores[p]}</td>"
                 f"<td style='color:{color}'>{diff:+d}</td></tr>")
         st.markdown("</table>", unsafe_allow_html=True)
+
+        # Кнопка применения всех результатов
+        st.markdown("---")
+        if st.button("🎯 Применить все результаты к калькулятору", width='stretch', on_click=apply_all_quiz_results):
+            pass
 
 # --------------------------------------------------------------------------- #
 #  PAGE: RECOMMENDATIONS
@@ -559,7 +616,7 @@ def page_recommendations():
 def page_models():
     st.markdown(
         '<div class="hero"><h1>🎭 Модели поведения</h1>'
-        '<p>8 моделей из РМЭС (гл. 22).</p></div>',
+        '<p>Модели из РМЭС (гл. 22).</p></div>',
         unsafe_allow_html=True)
 
     for key, model in BEHAVIOR_MODELS.items():
